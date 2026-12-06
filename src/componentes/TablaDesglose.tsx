@@ -18,6 +18,11 @@ interface Props {
   editable?: boolean
   onCambiarPago?(periodo: number, monto: number): void
   pagosEditados?: Record<number, number>
+  /**
+   * Oculta los períodos en que no pasa nada (sin cuota, sin pago, sin mora).
+   * En un CDT que paga todo al final, mostrar 11 meses en $0 no dice nada.
+   */
+  soloConMovimiento?: boolean
 }
 
 /** Porcentaje de la cuota que representa una parte (para la barra). */
@@ -26,7 +31,11 @@ function share(parte: number, f: FilaDesglose): number {
   return total > 0 ? (parte / total) * 100 : 0
 }
 
-export function TablaDesglose({ filas, editable = false, onCambiarPago, pagosEditados = {} }: Props) {
+export function TablaDesglose({ filas: todas, editable = false, onCambiarPago, pagosEditados = {}, soloConMovimiento = false }: Props) {
+  const filas = soloConMovimiento
+    ? todas.filter((f) => f.cuotaExigible > 0 || f.pagado > 0 || f.moraDelPeriodo > 0 || f.vencido > 0)
+    : todas
+  const ocultas = todas.length - filas.length
   if (filas.length === 0) {
     return <p className="py-8 text-center text-texto-2">No hay períodos que mostrar.</p>
   }
@@ -133,6 +142,12 @@ export function TablaDesglose({ filas, editable = false, onCambiarPago, pagosEdi
           )
         })}
       </div>
+      {ocultas > 0 && (
+        <p className="mt-2 text-[13px] text-texto-2">
+          No se muestran {ocultas === 1 ? 'el mes' : `los ${ocultas} meses`} en que no hay nada que pagar: los intereses
+          se van sumando y se pagan cuando toca.
+        </p>
+      )}
     </>
   )
 }

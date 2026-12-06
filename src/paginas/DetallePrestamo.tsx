@@ -1,9 +1,9 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { descargar, ErrorApi } from '../api/cliente'
 import {
   useAceptar, useAnularPago, useAuditoria, useAutorizarParticipante, useConfirmarPago,
-  useInvitarParticipante, useNegociar, usePagos, usePlan, usePrestamo, useRechazar,
+  useCancelar, useInvitarParticipante, useNegociar, usePagos, usePlan, usePrestamo, useRechazar,
   useInvitarContraparte, useRechazarPago, useRegistrarPago, useRevocarParticipante, useUnirse, useYo,
 } from '../api/hooks'
 import type { DetallePrestamo as TDetalle, Pago } from '../api/tipos'
@@ -13,6 +13,7 @@ import {
 import {
   IconoAlerta, IconoCheck, IconoChevron, IconoDescargar, IconoGrafico, IconoMas, IconoPersonas,
 } from '../componentes/Iconos'
+import { PanelDevolucion } from '../componentes/PanelDevolucion'
 import { Pantalla } from '../componentes/Pantalla'
 import { TablaDesglose } from '../componentes/TablaDesglose'
 import { avance } from '../componentes/TarjetaPrestamo'
@@ -37,6 +38,7 @@ export function DetallePrestamo() {
   const [pestana, setPestana] = useState<Pestana>(inicial && PESTANAS.includes(inicial) ? inicial : 'resumen')
   const [registrando, setRegistrando] = useState(false)
   const [exportando, setExportando] = useState(false)
+  const [pagoSugerido, setPagoSugerido] = useState<{ monto: number; fechaPago: string } | undefined>()
 
   if (isLoading || !p) {
     return (
@@ -100,6 +102,13 @@ export function DetallePrestamo() {
 
         {p.estado === 'ACTIVO' && <HeroSaldo p={p} />}
 
+        {esCdtRegistro(p) && p.estado === 'ACTIVO' && (p.rol === 'PRESTAMISTA' || p.rol === 'DEUDOR') && !invitadoSinUnirse && (
+          <PanelDevolucion
+            prestamo={p} miId={miId} personal={esPersonal(p)}
+            alRegistrarPago={puedeRegistrar ? (monto, fechaPago) => { setPagoSugerido({ monto, fechaPago }); setRegistrando(true) } : undefined}
+          />
+        )}
+
         {(puedeRegistrar || p.estado === 'ACTIVO') && (
           <div className="grid grid-cols-3 gap-3">
             {puedeRegistrar && (
@@ -156,9 +165,10 @@ export function DetallePrestamo() {
 
       <HojaRegistrarPago
         abierta={registrando}
-        alCerrar={() => setRegistrando(false)}
+        alCerrar={() => { setRegistrando(false); setPagoSugerido(undefined) }}
         id={id}
-        alListo={() => { setRegistrando(false); setPestana('pagos') }}
+        inicial={pagoSugerido}
+        alListo={() => { setRegistrando(false); setPagoSugerido(undefined); setPestana('pagos') }}
       />
       <HojaExportar abierta={exportando} alCerrar={() => setExportando(false)} id={p.id} />
     </Pantalla>
@@ -475,7 +485,7 @@ function Plan({ id, venta, cdt = false }: { id: string; venta: boolean; cdt?: bo
           />
         </div>
       )}
-      <TablaDesglose filas={data.filas} />
+      <TablaDesglose filas={data.filas} soloConMovimiento={cdt} />
     </div>
   )
 }
@@ -493,6 +503,8 @@ function PanelAceptacion({ prestamo: p, miId }: { prestamo: TDetalle; miId: stri
   const aceptar = useAceptar(p.id)
   const rechazar = useRechazar(p.id)
   const negociar = useNegociar(p.id)
+  const cancelar = useCancelar(p.id)
+  const [cancelando, setCancelando] = useState(false)
   const toast = useToast()
   const [cuota, setCuota] = useState(0)
   const [mensajeProp, setMensajeProp] = useState('')
@@ -500,6 +512,7 @@ function PanelAceptacion({ prestamo: p, miId }: { prestamo: TDetalle; miId: stri
   const [aceptaUsura, setAceptaUsura] = useState(false)
   const [proponiendo, setProponiendo] = useState(false)
   const yaAcepte = p.aceptaciones.some((a) => a.userId === miId)
+  const yoDoy = p.rol === 'PRESTAMISTA'
 
   // Este es el texto EXACTO que queda como constancia: en una venta debe decir
   // que se paga un bien o servicio, no que se recibe un préstamo.
@@ -513,7 +526,9 @@ function PanelAceptacion({ prestamo: p, miId }: { prestamo: TDetalle; miId: stri
       `Si se devuelve antes, solo se pagan los intereses de los días transcurridos. ` +
       `Entiendo que esta plataforma solo lleva el registro y no interviene en el acuerdo.`
     : esVenta(p)
-    ? `Acepto pagar ${pesos(p.condiciones.montoPrincipal)} por ${p.concepto ?? 'lo acordado'}` +
+    ? (yoDoy
+      ? `Acepto que vendí ${p.concepto ?? 'lo acordado'} por ${pesos(p.condiciones.montoPrincipal)}, que se me pagan`
+      : `Acepto pagar ${pesos(p.condiciones.montoPrincipal)} por ${p.concepto ?? 'lo acordado'}`) +
       (p.condiciones.plazo ? ` en ${p.condiciones.plazo} cuotas de ${pesos(p.condiciones.cuota)}` : '') +
       `, sin interés. Entiendo que esta plataforma solo lleva el registro y no interviene en el acuerdo.`
     : `Acepto las condiciones de este préstamo: ${pesos(p.condiciones.montoPrincipal)} al ` +
@@ -629,6 +644,32 @@ function PanelAceptacion({ prestamo: p, miId }: { prestamo: TDetalle; miId: stri
         </>
       )}
 
+      {yaAcepte && (
+        <button className="btn-tonal mt-4 w-full" onClick={() => setCancelando(true)}>
+          Cancelar {nombreRegistro(p, true)}
+        </button>
+      )}
+
+      <Hoja abierta={cancelando} alCerrar={() => setCancelando(false)} titulo={`¿Cancelar ${nombreRegistro(p, true)}?`}>
+        <div className="space-y-4">
+          <p className="text-[15px] text-texto-2">
+            La otra parte ya no podrá aceptarlo y la invitación deja de servir. Le avisamos por
+            correo. Si te equivocaste en algo, después lo puedes crear de nuevo bien.
+          </p>
+          <button
+            className="btn-peligro w-full"
+            disabled={cancelar.isPending}
+            onClick={() =>
+              void cancelar.mutateAsync()
+                .then(() => { setCancelando(false); toast({ tipo: 'exito', texto: 'Quedó cancelado' }) })
+                .catch((e) => { setCancelando(false); setError(mensaje(e, 'No pudimos cancelarlo')) })
+            }
+          >
+            {cancelar.isPending ? 'Cancelando…' : 'Sí, cancelar'}
+          </button>
+        </div>
+      </Hoja>
+
       <Hoja
         abierta={proponiendo} alCerrar={() => setProponiendo(false)}
         titulo={esCdtRegistro(p) ? 'Proponer otras condiciones' : 'Proponer otra cuota'}
@@ -658,7 +699,7 @@ function PanelAceptacion({ prestamo: p, miId }: { prestamo: TDetalle; miId: stri
         ) : (
         <div className="space-y-4">
           <div>
-            <label className="etiqueta" htmlFor="cuotaProp">¿Cuánto puedes pagar al mes?</label>
+            <label className="etiqueta" htmlFor="cuotaProp">{yoDoy ? '¿Qué cuota mensual propones?' : '¿Cuánto puedes pagar al mes?'}</label>
             <input
               id="cuotaProp" className="campo cifra text-[28px] font-bold" inputMode="numeric"
               value={cuota ? `$${numero(cuota)}` : ''} placeholder="$0"
@@ -685,8 +726,12 @@ function PanelAceptacion({ prestamo: p, miId }: { prestamo: TDetalle; miId: stri
 }
 
 function HojaRegistrarPago({
-  abierta, alCerrar, id, alListo,
-}: { abierta: boolean; alCerrar(): void; id: string; alListo(): void }) {
+  abierta, alCerrar, id, alListo, inicial,
+}: {
+  abierta: boolean; alCerrar(): void; id: string; alListo(): void
+  /** Monto y fecha ya acordados (p. ej. la devolución anticipada de un CDT). */
+  inicial?: { monto: number; fechaPago: string }
+}) {
   const registrar = useRegistrarPago(id)
   const toast = useToast()
   const VACIO = {
@@ -695,6 +740,9 @@ function HojaRegistrarPago({
     codigoTransaccion: '', nota: '',
   }
   const [form, setForm] = useState(VACIO)
+  useEffect(() => {
+    if (abierta && inicial) setForm((f) => ({ ...f, monto: inicial.monto, fechaPago: inicial.fechaPago }))
+  }, [abierta, inicial])
   const [error, setError] = useState('')
 
   return (

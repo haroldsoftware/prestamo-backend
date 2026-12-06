@@ -41,7 +41,8 @@ export default defineConfig({
     port: 5173,
     // Solo desarrollo: mismo origen hacia el backend local. En producción hace
     // lo mismo la función de Cloudflare en functions/api/[[ruta]].js.
-    proxy: { '/api': { target: 'http://localhost:8080', changeOrigin: true } },
+    // API_LOCAL permite apuntar a un backend local en otro puerto.
+    proxy: { '/api': { target: process.env.API_LOCAL ?? 'http://localhost:8080', changeOrigin: true } },
   },
   build: {
     outDir: 'dist',

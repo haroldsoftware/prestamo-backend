@@ -89,8 +89,8 @@ export function NuevoPrestamo() {
   const diaEntrega = Number(d.fechaDesembolso.slice(8, 10)) || 1
   const vencimiento = cdt ? sumarMeses(d.fechaDesembolso, Math.max(1, d.numeroCuotas)) : ''
   const personal = d.modo === 'PERSONAL'
-  // En personal el dueño puede ser quien debe; en compartido siempre es quien presta o vende.
-  const yoDebo = personal && d.rolDueno === 'DEUDOR'
+  // Quien crea puede estar de cualquier lado: el que presta o el que recibe.
+  const yoDebo = d.rolDueno === 'DEUDOR'
   const tasaPct = venta ? 0 : cdt ? d.tasaAnualPct / 12 : d.tasaCorrienteMensualPct
   const modoMora: Entrada['modoMora'] = venta ? 'SIN_MORA' : d.modoMora
   const [confirmacion, setConfirmacion] = useState('')
@@ -213,7 +213,7 @@ export function NuevoPrestamo() {
         concepto: venta ? d.concepto.trim() : undefined,
         modo: d.modo,
         contraparteNombre: personal ? d.contraparteNombre.trim() : undefined,
-        rolDueno: personal ? d.rolDueno : 'ACREEDOR',
+        rolDueno: d.rolDueno,
         emailDeudor: personal ? undefined : d.emailDeudor,
         descripcion: d.descripcion || undefined,
         condiciones: {
@@ -231,7 +231,7 @@ export function NuevoPrestamo() {
           cuotaPactada: !cdt && d.modoCalculo === 'CUOTA_FIJA' ? d.cuotaPactada : undefined,
           numeroCuotas: cdt || d.modoCalculo === 'PLAZO_FIJO' ? d.numeroCuotas : undefined,
           tasaAnualPct: cdt ? d.tasaAnualPct : undefined,
-          autoConfirmarPagosDelPrestamista: personal ? false : d.autoConfirmarPagosDelPrestamista,
+          autoConfirmarPagosDelPrestamista: personal || yoDebo ? false : d.autoConfirmarPagosDelPrestamista,
         },
         aceptaAdvertenciaUsura: pedirAceptacionUsura && aceptaUsura ? true : undefined,
         textoAdvertenciaAceptado:
@@ -277,9 +277,9 @@ export function NuevoPrestamo() {
               <legend className="etiqueta">¿Qué quieres registrar?</legend>
               <div className="grid gap-2 sm:grid-cols-3">
                 {([
-                  ['PRESTAMO', 'Un préstamo', 'Le prestas plata a alguien'],
-                  ['VENTA_CUOTAS', 'Una venta a cuotas', 'Vendiste algo y te lo pagan por partes'],
-                  ['CDT', 'Un CDT', 'Entregas plata unos meses y te la devuelven con intereses'],
+                  ['PRESTAMO', 'Un préstamo', 'Plata prestada que se devuelve'],
+                  ['VENTA_CUOTAS', 'Una venta a cuotas', 'Algo vendido que se paga por partes'],
+                  ['CDT', 'Un CDT', 'Plata entregada unos meses, que vuelve con intereses'],
                 ] as const).map(([valor, titulo, ayuda]) => (
                   <label
                     key={valor}
@@ -315,26 +315,27 @@ export function NuevoPrestamo() {
               </div>
             </fieldset>
 
+            <div>
+              <span className="etiqueta">¿Tú qué eres en esta cuenta?</span>
+              <div className="grid grid-cols-2 gap-2">
+                {([
+                  ['ACREEDOR', venta ? 'Yo vendí' : cdt ? 'Yo entregué la plata' : 'Yo presté'],
+                  ['DEUDOR', venta ? 'Yo compré' : cdt ? 'Yo la recibí' : 'Me prestaron'],
+                ] as const).map(([valor, texto]) => (
+                  <button
+                    key={valor} type="button" onClick={() => set('rolDueno', valor)} aria-pressed={d.rolDueno === valor}
+                    className={`rounded-2xl px-3 py-3 text-[15px] font-semibold transition active:scale-95 ${
+                      d.rolDueno === valor ? 'bg-marca-solido text-marca-sobre' : 'bg-superficie-2 text-texto-2'
+                    }`}
+                  >
+                    {texto}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             {personal ? (
               <>
-                <div>
-                  <span className="etiqueta">¿Tú qué eres en esta cuenta?</span>
-                  <div className="grid grid-cols-2 gap-2">
-                    {([
-                      ['ACREEDOR', venta ? 'Yo vendí' : cdt ? 'Yo entregué la plata' : 'Yo presté'],
-                      ['DEUDOR', venta ? 'Yo compré' : cdt ? 'Yo la recibí' : 'Me prestaron'],
-                    ] as const).map(([valor, texto]) => (
-                      <button
-                        key={valor} type="button" onClick={() => set('rolDueno', valor)}
-                        className={`rounded-2xl px-3 py-3 text-[15px] font-semibold transition active:scale-95 ${
-                          d.rolDueno === valor ? 'bg-marca-solido text-marca-sobre' : 'bg-superficie-2 text-texto-2'
-                        }`}
-                      >
-                        {texto}
-                      </button>
-                    ))}
-                  </div>
-                </div>
                 <div>
                   <label className="etiqueta" htmlFor="contraparte">
                     {yoDebo
@@ -351,7 +352,9 @@ export function NuevoPrestamo() {
             ) : (
             <div>
               <label className="etiqueta" htmlFor="deudor">
-                {venta ? '¿A quién le vendes?' : cdt ? '¿A quién le entregas la plata?' : '¿A quién le prestas?'}
+                {yoDebo
+                  ? (venta ? '¿Quién te vendió? (correo)' : cdt ? '¿Quién te entregó la plata? (correo)' : '¿Quién te prestó? (correo)')
+                  : (venta ? '¿A quién le vendes? (correo)' : cdt ? '¿A quién le entregas la plata? (correo)' : '¿A quién le prestas? (correo)')}
               </label>
               <input
                 id="deudor" type="email" inputMode="email" autoCapitalize="none" autoCorrect="off" className="campo" value={d.emailDeudor}
@@ -365,7 +368,7 @@ export function NuevoPrestamo() {
             )}
             {venta ? (
               <div>
-                <label className="etiqueta" htmlFor="concepto">¿Qué vendiste?</label>
+                <label className="etiqueta" htmlFor="concepto">{yoDebo ? '¿Qué compraste?' : '¿Qué vendiste?'}</label>
                 <input
                   id="concepto" className="campo" value={d.concepto} maxLength={200}
                   onChange={(e) => set('concepto', e.target.value)} placeholder="Desarrollo de software"
@@ -388,7 +391,7 @@ export function NuevoPrestamo() {
           <>
             <div>
               <label className="etiqueta" htmlFor="monto">
-                {venta ? '¿Cuál es el valor total?' : cdt ? '¿Cuánta plata entregas?' : '¿Cuánto le prestas?'}
+                {venta ? '¿Cuál es el valor total?' : yoDebo ? (cdt ? '¿Cuánta plata recibes?' : '¿Cuánto te prestan?') : cdt ? '¿Cuánta plata entregas?' : '¿Cuánto le prestas?'}
               </label>
               <input
                 id="monto" className="campo cifra text-[28px] font-bold" inputMode="numeric" value={numero(d.montoPrincipal)}
@@ -396,7 +399,7 @@ export function NuevoPrestamo() {
               />
             </div>
             <div>
-              <label className="etiqueta" htmlFor="fecha">{venta ? '¿Fecha de la venta?' : '¿Cuándo le entregas la plata?'}</label>
+              <label className="etiqueta" htmlFor="fecha">{venta ? '¿Fecha de la venta?' : yoDebo ? '¿Cuándo recibes la plata?' : '¿Cuándo le entregas la plata?'}</label>
               <input
                 id="fecha" type="date" className="campo" value={d.fechaDesembolso}
                 onChange={(e) => set('fechaDesembolso', e.target.value)}
@@ -535,7 +538,7 @@ export function NuevoPrestamo() {
 
             {d.modoCalculo === 'CUOTA_FIJA' && (
               <div>
-                <label className="etiqueta" htmlFor="cuota">¿Cuánto va a pagar cada mes?</label>
+                <label className="etiqueta" htmlFor="cuota">{yoDebo ? '¿Cuánto vas a pagar cada mes?' : '¿Cuánto va a pagar cada mes?'}</label>
                 <input
                   id="cuota" className="campo" inputMode="numeric" value={numero(d.cuotaPactada)}
                   onChange={(e) => set('cuotaPactada', aNumero(e.target.value))}
@@ -569,11 +572,11 @@ export function NuevoPrestamo() {
             {!venta && (<>
             {/* Decisión consciente: no hay valor preseleccionado */}
             <fieldset>
-              <legend className="etiqueta">Si se atrasa, ¿cobras mora?</legend>
+              <legend className="etiqueta">{yoDebo ? 'Si te atrasas, ¿hay mora?' : 'Si se atrasa, ¿cobras mora?'}</legend>
               <div className="grid gap-2">
                 {([
-                  ['SIN_MORA', 'No cobro mora', 'Entre conocidos es una opción válida'],
-                  ['PERSONALIZADA', 'Una tasa que yo elijo', 'Tú defines cuánto'],
+                  ['SIN_MORA', yoDebo ? 'Sin mora' : 'No cobro mora', 'Entre conocidos es una opción válida'],
+                  ['PERSONALIZADA', yoDebo ? 'Una tasa acordada' : 'Una tasa que yo elijo', yoDebo ? 'La que acordaron' : 'Tú defines cuánto'],
                   ['MAXIMO_LEGAL', 'El máximo legal', '1,5 veces el interés bancario corriente'],
                 ] as const).map(([valor, titulo, ayuda]) => (
                   <label
@@ -635,7 +638,7 @@ export function NuevoPrestamo() {
                   <p className="ayuda">Días de margen alrededor del vencimiento para pagar sin mora.</p>
                 ) : (
                 <p className="ayuda">
-                  Puede pagar entre el {Math.max(1, d.diaCorte - d.diasAntes)} y el{' '}
+                  {yoDebo ? 'Puedes' : 'Puede'} pagar entre el {Math.max(1, d.diaCorte - d.diasAntes)} y el{' '}
                   {d.diaCorte + d.diasDespues > 30 ? d.diaCorte + d.diasDespues - 30 : d.diaCorte + d.diasDespues}
                   {d.diaCorte + d.diasDespues > 30 ? ' del mes siguiente' : ''}.
                 </p>
@@ -654,7 +657,7 @@ export function NuevoPrestamo() {
               </span>
             </label>
 
-            {!personal && (
+            {!personal && !yoDebo && (
             <label className="flex items-start gap-3 rounded-2xl bg-superficie-2 p-3.5 text-[14px] leading-snug">
               <input
                 type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-[rgb(var(--c-marca-solido))]" checked={d.autoConfirmarPagosDelPrestamista}
@@ -727,16 +730,16 @@ export function NuevoPrestamo() {
                   </Aviso>
                 ) : venta ? (
                   <Aviso tipo="info">
-                    Pagaría <strong>{pesos(d.montoPrincipal)}</strong> en{' '}
+                    {yoDebo ? 'Pagarías' : 'Pagaría'} <strong>{pesos(d.montoPrincipal)}</strong> en{' '}
                     <strong>{planValido.periodosHastaLiquidar ?? '—'} cuotas</strong>
                     {planValido.filas[0] ? <> de <strong>{pesos(planValido.filas[0].cuotaExigible)}</strong></> : null}, sin interés.
                   </Aviso>
                 ) : (
                 <Aviso tipo="info">
-                  Con estas condiciones pagaría <strong>{pesos(planValido.totalIntereses)}</strong> de
-                  intereses en total, y terminaría en{' '}
-                  <strong>{planValido.periodosHastaLiquidar ?? '—'} cuotas</strong>. En total
-                  entregaría {pesos(d.montoPrincipal + planValido.totalIntereses)}.
+                  Con estas condiciones {yoDebo ? 'pagarías' : 'pagaría'} <strong>{pesos(planValido.totalIntereses)}</strong> de
+                  intereses en total, y {yoDebo ? 'terminarías' : 'terminaría'} en{' '}
+                  <strong>{planValido.periodosHastaLiquidar ?? '—'} cuotas</strong>. En total{' '}
+                  {yoDebo ? 'entregarías' : 'entregaría'} {pesos(d.montoPrincipal + planValido.totalIntereses)}.
                 </Aviso>
                 )}
                 <details className="rounded-2xl bg-superficie-2">
@@ -744,7 +747,7 @@ export function NuevoPrestamo() {
                     {cdt ? 'Ver el desglose mes a mes' : 'Ver el desglose cuota por cuota'}
                   </summary>
                   <div className="p-3">
-                    <TablaDesglose filas={planValido.filas.slice(0, 24)} />
+                    <TablaDesglose filas={planValido.filas.slice(0, 24)} soloConMovimiento={cdt} />
                   </div>
                 </details>
               </>

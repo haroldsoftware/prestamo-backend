@@ -52,6 +52,14 @@ export function Invitacion() {
   const venta = esVenta(data)
   const cdt = esCdtRegistro(data)
   const personal = data.modo === 'PERSONAL'
+  // Quien invita puede ser el que presta o el que recibe: los textos siguen al invitado.
+  const invitadoDa = data.rolInvitado === 'PRESTAMISTA'
+  const quien = data.prestamista
+  const quePaso = venta
+    ? (invitadoDa ? `Tú le vendiste a ${quien}.` : `${quien} te vendió.`)
+    : cdt
+      ? (invitadoDa ? `Tú le entregaste la plata a ${quien}.` : `${quien} te entregó la plata.`)
+      : (invitadoDa ? `Tú le prestaste la plata a ${quien}.` : `${quien} te prestó la plata.`)
 
   return (
     <MarcoAuth
@@ -59,11 +67,11 @@ export function Invitacion() {
         ? `${data.prestamista} te invita a llevar juntos esta cuenta`
         : venta ? `${data.prestamista} registró una venta a cuotas contigo`
           : cdt ? `${data.prestamista} registró un CDT contigo` : `${data.prestamista} registró un préstamo contigo`}
-      subtitulo="Míralo con calma. No pasa nada hasta que tú lo aceptes."
+      subtitulo={`${quePaso} Míralo con calma: no pasa nada hasta que tú lo aceptes.`}
     >
       <div className="space-y-4">
         <div className="tarjeta p-5">
-          <p className="text-[13px] font-medium text-texto-2">{venta ? `Valor total${data.concepto ? ` · ${data.concepto}` : ''}` : cdt ? 'Te entregaría' : 'Te prestaría'}</p>
+          <p className="text-[13px] font-medium text-texto-2">{venta ? `Valor total${data.concepto ? ` · ${data.concepto}` : ''}` : invitadoDa ? (cdt ? 'Le entregaste' : 'Le prestaste') : cdt ? 'Te entregaría' : 'Te prestaría'}</p>
           <p className="cifra text-[38px] font-bold leading-tight">{pesos(c.montoPrincipal)}</p>
           {personal && data.saldoActual !== undefined && (
             <p className="mt-1 text-[15px] text-texto-2">
@@ -74,7 +82,9 @@ export function Invitacion() {
           <div className="mt-3 grid grid-cols-2 gap-3">
             <div className="rounded-2xl bg-superficie-2 p-3">
               <p className="text-[12px] text-texto-2">
-                {cdt ? (c.modoCalculo === 'CDT_INTERES_MENSUAL' ? 'Intereses cada mes' : 'Devolverías al final') : 'Pagarías cada mes'}
+                {cdt
+                  ? (c.modoCalculo === 'CDT_INTERES_MENSUAL' ? 'Intereses cada mes' : invitadoDa ? 'Te devolvería al final' : 'Devolverías al final')
+                  : invitadoDa ? 'Recibirías cada mes' : 'Pagarías cada mes'}
               </p>
               <p className="cifra text-[18px] font-bold">{c.cuota ? pesos(c.cuota) : 'Libre'}</p>
             </div>
@@ -93,7 +103,7 @@ export function Invitacion() {
                 v={`${porcentaje(c.tasaAnualPct ?? 0)} anual`}
                 extra={`Simple · ${c.modoCalculo === 'CDT_INTERES_MENSUAL' ? 'se paga cada mes' : 'se paga al vencimiento'}`}
               />
-              <Fila k="Si no devuelves a tiempo" v={c.modoMora === 'SIN_MORA' ? 'No se cobra mora' : `${c.tasaMoraMensualPct.toFixed(2)}% mensual`} />
+              <Fila k={invitadoDa ? 'Si no te devuelve a tiempo' : 'Si no devuelves a tiempo'} v={c.modoMora === 'SIN_MORA' ? 'No se cobra mora' : `${c.tasaMoraMensualPct.toFixed(2)}% mensual`} />
               <Fila k="Entrega de la plata" v={fechaLarga(c.fechaDesembolso)} />
             </>
           ) : venta ? (
@@ -105,7 +115,7 @@ export function Invitacion() {
           ) : (
             <>
               <Fila k="Interés" v={`${c.tasaCorrienteMensualPct.toFixed(2)}% mensual`} extra={`${porcentaje(c.tasaCorrienteEA * 100)} efectivo anual`} />
-              <Fila k="Si te atrasas" v={c.modoMora === 'SIN_MORA' ? 'No se cobra mora' : `${c.tasaMoraMensualPct.toFixed(2)}% mensual`} />
+              <Fila k={invitadoDa ? 'Si se atrasa' : 'Si te atrasas'} v={c.modoMora === 'SIN_MORA' ? 'No se cobra mora' : `${c.tasaMoraMensualPct.toFixed(2)}% mensual`} />
               <Fila k="Entrega de la plata" v={fechaLarga(c.fechaDesembolso)} />
             </>
           )}
@@ -113,7 +123,7 @@ export function Invitacion() {
 
         {data.plan.totalIntereses > 0 && (
           <Aviso tipo="info">
-            En total pagarías <strong className="cifra">{pesos(c.montoPrincipal + data.plan.totalIntereses)}</strong>:{' '}
+            En total {invitadoDa ? 'recibirías' : 'pagarías'} <strong className="cifra">{pesos(c.montoPrincipal + data.plan.totalIntereses)}</strong>:{' '}
             {pesos(c.montoPrincipal)} de {cdt ? 'lo entregado' : 'lo prestado'} y <strong className="cifra">{pesos(data.plan.totalIntereses)}</strong> de intereses.
           </Aviso>
         )}
@@ -127,8 +137,8 @@ export function Invitacion() {
         )}
 
         <section>
-          <h2 className="titulo-seccion">{cdt ? 'Así quedaría mes a mes' : 'Así quedarían tus primeros pagos'}</h2>
-          <TablaDesglose filas={data.plan.filas} />
+          <h2 className="titulo-seccion">{cdt ? 'Así quedaría mes a mes' : invitadoDa ? 'Así quedarían los primeros pagos' : 'Así quedarían tus primeros pagos'}</h2>
+          <TablaDesglose filas={data.plan.filas} soloConMovimiento={cdt} />
         </section>
 
         {usuario ? (

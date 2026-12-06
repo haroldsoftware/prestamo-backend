@@ -105,6 +105,33 @@ export interface DetallePrestamo extends ResumenPrestamo {
   participantes: Participante[]
   pagare: { subidoEn: string } | null
   invitacion: { email: string; codigo: string } | null
+  /** CDT: acuerdo para devolverlo antes del vencimiento. */
+  devolucionAnticipada?: DevolucionAnticipada | null
+}
+
+export interface DevolucionAnticipada {
+  estado: 'PROPUESTA' | 'ACEPTADA' | 'RECHAZADA'
+  propuestaPor: string
+  propuestaEn: string
+  respondidaEn?: string
+  fecha: string
+  capital: number
+  intereses: number
+  mora: number
+  total: number
+  /** Lo que se acepta, palabra por palabra (queda como constancia). */
+  texto: string
+}
+
+export interface CalculoDevolucion {
+  fecha: string
+  capital: number
+  intereses: number
+  mora: number
+  total: number
+  diasDelMes: number
+  totalAlVencimiento: number
+  vencimiento: string
 }
 
 export interface Pago {

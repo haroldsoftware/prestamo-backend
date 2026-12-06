@@ -2,7 +2,7 @@
 import { useMutation, useQuery, useQueryClient, type UseQueryOptions } from '@tanstack/react-query'
 import { api } from './cliente'
 import type {
-  Dashboard, DetallePrestamo, EntradaAuditoria, Invitacion, Pago, PagoPendiente,
+  CalculoDevolucion, Dashboard, DetallePrestamo, EntradaAuditoria, Invitacion, Pago, PagoPendiente,
   Proyeccion, ResumenPrestamo, UsuraVigente, Yo,
 } from './tipos'
 
@@ -140,6 +140,50 @@ export function useRechazar(id: string) {
   const refrescar = useRefrescarPrestamo(id)
   return useMutation({
     mutationFn: () => api(`/loans/${id}/rechazar`, { metodo: 'POST' }),
+    onSuccess: refrescar,
+  })
+}
+
+/** CDT: cuánto se entrega si se devuelve en `fecha`. */
+export function useCalculoDevolucion(id: string, fecha: string, habilitado: boolean) {
+  return useQuery({
+    queryKey: ['devolucion', id, fecha],
+    queryFn: () => api<CalculoDevolucion>(`/loans/${id}/devolucion?fecha=${fecha}`),
+    enabled: habilitado && Boolean(id) && /^\d{4}-\d{2}-\d{2}$/.test(fecha),
+    retry: false,
+  })
+}
+
+export function useProponerDevolucion(id: string) {
+  const refrescar = useRefrescarPrestamo(id)
+  return useMutation({
+    mutationFn: (fecha: string) => api<DetallePrestamo>(`/loans/${id}/devolucion`, { metodo: 'POST', cuerpo: { fecha } }),
+    onSuccess: refrescar,
+  })
+}
+
+export function useResponderDevolucion(id: string) {
+  const refrescar = useRefrescarPrestamo(id)
+  return useMutation({
+    mutationFn: (acepta: boolean) =>
+      api<DetallePrestamo>(`/loans/${id}/devolucion/responder`, { metodo: 'POST', cuerpo: { acepta } }),
+    onSuccess: refrescar,
+  })
+}
+
+export function useRetirarDevolucion(id: string) {
+  const refrescar = useRefrescarPrestamo(id)
+  return useMutation({
+    mutationFn: () => api<DetallePrestamo>(`/loans/${id}/devolucion`, { metodo: 'DELETE' }),
+    onSuccess: refrescar,
+  })
+}
+
+/** Cancela un registro que todavía no empieza (pendiente o en negociación). */
+export function useCancelar(id: string) {
+  const refrescar = useRefrescarPrestamo(id)
+  return useMutation({
+    mutationFn: () => api<{ mensaje: string }>(`/loans/${id}/cancelar`, { metodo: 'POST' }),
     onSuccess: refrescar,
   })
 }
