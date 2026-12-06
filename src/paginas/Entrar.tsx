@@ -1,22 +1,23 @@
 import { useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { ErrorApi } from '../api/cliente'
 import { useSesion } from '../hooks/sesion'
 import { Aviso } from '../componentes/base'
 import { BotonGoogle, SeparadorO } from '../componentes/BotonGoogle'
 import { CampoContrasena } from '../componentes/CampoContrasena'
 import { MarcoAuth } from '../componentes/MarcoAuth'
+import { conDestino, destinoSeguro } from '../lib/destino'
 
 export function Entrar() {
-  const { entrar } = useSesion()
+  const { entrar, usuario, cargando } = useSesion()
   const navegar = useNavigate()
   const [params] = useSearchParams()
-  const [email, setEmail] = useState('')
+  const [email, setEmail] = useState(params.get('email') ?? '')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [enviando, setEnviando] = useState(false)
 
-  const destino = params.get('destino') ?? '/'
+  const destino = destinoSeguro(params.get('destino'))
 
   async function enviar(e: React.FormEvent) {
     e.preventDefault()
@@ -31,6 +32,10 @@ export function Entrar() {
       setEnviando(false)
     }
   }
+
+  // Con una sesión abierta, el formulario sobra: p. ej. quien abre de nuevo el
+  // enlace de una invitación y toca "Ya tengo cuenta".
+  if (!cargando && usuario) return <Navigate to={destino} replace />
 
   return (
     <MarcoAuth titulo="Entra a tu cuenta" subtitulo="Lleva la cuenta de lo que prestas y lo que debes.">
@@ -58,7 +63,7 @@ export function Entrar() {
         <Link className="enlace block text-center text-[15px]" to="/recuperar">Olvidé mi contraseña</Link>
       </form>
       <p className="mt-6 text-center text-[15px] text-texto-2">
-        ¿Primera vez? <Link className="enlace" to="/registro">Crea tu cuenta</Link>
+        ¿Primera vez? <Link className="enlace" to={conDestino('/registro', destino, params.get('email') ?? undefined)}>Crea tu cuenta</Link>
       </p>
     </MarcoAuth>
   )

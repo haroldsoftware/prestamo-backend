@@ -6,8 +6,10 @@
  * TODO —monto, tasa, plan de pagos— antes de crear una cuenta. Pedir el
  * registro antes de mostrar nada es la forma más rápida de perder a alguien.
  */
-import { Link, useParams } from 'react-router-dom'
+import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
 import { useInvitacion } from '../api/hooks'
+import { useSesion } from '../hooks/sesion'
+import { conDestino } from '../lib/destino'
 import { Aviso, Cargando, Fila } from '../componentes/base'
 import { MarcoAuth } from '../componentes/MarcoAuth'
 import { TablaDesglose } from '../componentes/TablaDesglose'
@@ -17,8 +19,12 @@ import { esCdtRegistro, esVenta } from '../lib/vocabulario'
 export function Invitacion() {
   const { codigo = '' } = useParams()
   const { data, isLoading, error } = useInvitacion(codigo)
+  const { usuario, cargando, salir } = useSesion()
+  const navegar = useNavigate()
 
-  if (isLoading) return <Cargando />
+  // Se espera también a la sesión: decidir antes mostraría "crea tu cuenta" a
+  // quien ya tiene la sesión abierta.
+  if (isLoading || cargando) return <Cargando />
 
   if (error || !data) {
     return (
@@ -28,6 +34,18 @@ export function Invitacion() {
         </div>
       </MarcoAuth>
     )
+  }
+
+  const destino = `/prestamos/${data.loanId}`
+  const esElInvitado = usuario?.email.toLowerCase() === data.emailInvitado.toLowerCase()
+
+  // Ya entró con el correo invitado (el backend lo vinculó al registrarse):
+  // lo que le queda es revisar y aceptar, y eso se hace en el préstamo.
+  if (esElInvitado) return <Navigate to={destino} replace />
+
+  async function cambiarDeCuenta() {
+    await salir()
+    navegar(conDestino('/entrar', destino, data!.emailInvitado), { replace: true })
   }
 
   const c = data.condiciones
@@ -113,14 +131,30 @@ export function Invitacion() {
           <TablaDesglose filas={data.plan.filas} />
         </section>
 
-        <div className="tarjeta space-y-3 p-5 text-center">
-          <p className="text-[16px] font-semibold">Para aceptar o proponer {cdt ? 'cambios' : 'otra cuota'}, entra a tu cuenta</p>
-          <p className="text-[14px] text-texto-2">
-            Si no tienes, créala con el correo <strong className="text-texto">{data.emailInvitado}</strong>.
-          </p>
-          <Link className="btn-primario w-full" to="/registro">Crear mi cuenta</Link>
-          <Link className="btn-secundario w-full" to={`/entrar?destino=/prestamos/${data.loanId}`}>Ya tengo cuenta</Link>
-        </div>
+        {usuario ? (
+          // Sesión abierta con OTRA cuenta (p. ej. quien creó el préstamo abriendo
+          // su propio enlace, o un celular compartido).
+          <div className="tarjeta space-y-3 p-5 text-center">
+            <p className="text-[16px] font-semibold">Esta invitación es para otra cuenta</p>
+            <p className="text-[14px] text-texto-2">
+              Entraste como <strong className="text-texto">{usuario.email}</strong>, pero la invitación es
+              para <strong className="text-texto">{data.emailInvitado}</strong>.
+            </p>
+            <button className="btn-primario w-full" onClick={cambiarDeCuenta}>
+              Entrar con {data.emailInvitado}
+            </button>
+            <Link className="btn-secundario w-full" to="/">Seguir con mi cuenta</Link>
+          </div>
+        ) : (
+          <div className="tarjeta space-y-3 p-5 text-center">
+            <p className="text-[16px] font-semibold">Para aceptar o proponer {cdt ? 'cambios' : 'otra cuota'}, entra a tu cuenta</p>
+            <p className="text-[14px] text-texto-2">
+              Si no tienes, créala con el correo <strong className="text-texto">{data.emailInvitado}</strong>.
+            </p>
+            <Link className="btn-primario w-full" to={conDestino('/registro', destino, data.emailInvitado)}>Crear mi cuenta</Link>
+            <Link className="btn-secundario w-full" to={conDestino('/entrar', destino, data.emailInvitado)}>Ya tengo cuenta</Link>
+          </div>
+        )}
       </div>
     </MarcoAuth>
   )

@@ -1,14 +1,18 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { api, ErrorApi } from '../api/cliente'
 import { Aviso } from '../componentes/base'
 import { IconoCorreo } from '../componentes/Iconos'
 import { BotonGoogle, SeparadorO } from '../componentes/BotonGoogle'
 import { CampoContrasena, MIN_CONTRASENA } from '../componentes/CampoContrasena'
 import { MarcoAuth } from '../componentes/MarcoAuth'
+import { conDestino, destinoSeguro } from '../lib/destino'
 
 export function Registro() {
-  const [datos, setDatos] = useState({ nombreCompleto: '', email: '', password: '' })
+  const [params] = useSearchParams()
+  // Desde una invitación llegan el correo invitado y el préstamo al que volver.
+  const destino = destinoSeguro(params.get('destino'))
+  const [datos, setDatos] = useState({ nombreCompleto: '', email: params.get('email') ?? '', password: '' })
   const [estado, setEstado] = useState<'form' | 'enviando' | 'listo'>('form')
   const [error, setError] = useState('')
 
@@ -36,7 +40,7 @@ export function Registro() {
             Si <strong className="text-texto">{datos.email}</strong> estaba disponible, te enviamos un
             enlace para confirmarlo. Vence en 48 horas.
           </p>
-          <Link className="btn-primario mt-5 w-full" to="/entrar">Ir a entrar</Link>
+          <Link className="btn-primario mt-5 w-full" to={conDestino('/entrar', destino, datos.email)}>Ir a entrar</Link>
         </div>
       </MarcoAuth>
     )
@@ -46,7 +50,7 @@ export function Registro() {
     <MarcoAuth titulo="Crea tu cuenta" subtitulo="Es gratis y toma un minuto.">
       <form onSubmit={enviar} className="tarjeta space-y-4 p-5">
         {error && <Aviso tipo="error">{error}</Aviso>}
-        <BotonGoogle texto="signup_with" onError={setError} />
+        <BotonGoogle destino={destino} texto="signup_with" onError={setError} />
         <SeparadorO />
         <div>
           <label className="etiqueta" htmlFor="nombre">Tu nombre completo</label>
@@ -80,7 +84,7 @@ export function Registro() {
         </button>
       </form>
       <p className="mt-6 text-center text-[15px] text-texto-2">
-        ¿Ya tienes cuenta? <Link className="enlace" to="/entrar">Entra</Link>
+        ¿Ya tienes cuenta? <Link className="enlace" to={conDestino('/entrar', destino, datos.email)}>Entra</Link>
       </p>
     </MarcoAuth>
   )
