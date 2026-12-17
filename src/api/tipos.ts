@@ -1,4 +1,4 @@
-import type { Estado, FilaDesglose, Proyeccion } from '@core'
+import type { Estado, FilaDesglose, OpcionesProyeccion, Proyeccion } from '@core'
 
 export type { Estado, FilaDesglose, Proyeccion }
 
@@ -145,6 +145,8 @@ export interface FilaPlan extends FilaDesglose {
 
 export interface PlanReal extends Omit<Proyeccion, 'filas' | 'asientos'> {
   filas: FilaPlan[]
+  /** Desde dónde sigue el préstamo hoy. null si aún no está activo o ya se pagó. */
+  partida: Required<Pick<OpcionesProyeccion, 'desde' | 'primerPeriodo' | 'enCurso'>> | null
 }
 
 export interface Distribucion {

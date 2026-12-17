@@ -469,6 +469,18 @@ export interface OpcionesProyeccion {
   desde?: Estado
   /** Número del primer período a proyectar. */
   primerPeriodo?: number
+  /** Lo que ya pasó en el primer período proyectado, si está a medias. */
+  enCurso?: Pick<OpcionesPeriodo, 'causadoPreviamente' | 'abonosPrevios'>
+  /**
+   * El pago que se asume incluye lo vencido y su mora, no solo la cuota: es lo
+   * que de verdad tocaría pagar. Así se proyecta el plan real.
+   */
+  ponerseAlDia?: boolean
+}
+
+/** Lo que toca pagar para quedar al día: lo exigible más la mora, sin pasarse de la deuda. */
+export function paraQuedarAlDia(e: Estado): Pesos {
+  return Math.min(e.vencido + e.moraPendiente, e.capital + e.interesesPendientes + e.moraPendiente)
 }
 
 export interface Proyeccion {
@@ -503,11 +515,12 @@ export function proyectar(condiciones: Condiciones, opciones: OpcionesProyeccion
     TOPE_DURO_PERIODOS,
   )
 
-  const periodos = generarPeriodos(
+  const todos = generarPeriodos(
     condiciones.fechaDesembolso,
     configPeriodos(condiciones),
     primerPeriodo - 1 + maxPeriodos,
-  ).slice(primerPeriodo - 1)
+  )
+  const periodos = todos.slice(primerPeriodo - 1)
 
   const filas: FilaDesglose[] = []
   const asientos: Asiento[] = []
@@ -517,7 +530,7 @@ export function proyectar(condiciones: Condiciones, opciones: OpcionesProyeccion
   let totalPagado = 0
   let periodosHastaLiquidar: number | null = null
   let fechaLiquidacion: FechaISO | null = null
-  let periodoAnterior: Periodo | undefined
+  let periodoAnterior: Periodo | undefined = todos[primerPeriodo - 2]
 
   for (const periodo of periodos) {
     if (estado.capital === 0 && estado.interesesPendientes === 0 && estado.moraPendiente === 0) break
@@ -531,13 +544,19 @@ export function proyectar(condiciones: Condiciones, opciones: OpcionesProyeccion
     // Sin instrucción explícita se asume el pago del período: la cuota, o lo que
     // falte para liquidar si es menos. Así la proyección "normal" termina.
     const porLiquidar = estado.capital + estado.interesesPendientes + estado.moraPendiente + interes
-    const monto = pagoDefinido ?? Math.min(cuota, porLiquidar)
-
-    const pagos: Pago[] = monto > 0 ? [{ fecha: periodo.corte, monto }] : []
-    const resultado = procesarPeriodo(estado, periodo, condiciones, pagos, {
+    const opcionesPeriodo: OpcionesPeriodo = {
       cuotaDelPeriodo: cdt && cuotaEditada === undefined ? undefined : cuota,
       periodoAnterior,
-    })
+      ...(periodo.numero === primerPeriodo ? opciones.enCurso : undefined),
+    }
+    const monto = pagoDefinido ?? (opciones.ponerseAlDia
+      ? paraQuedarAlDia(procesarPeriodo(estado, periodo, condiciones, [], opcionesPeriodo).estado)
+      : Math.min(cuota, porLiquidar))
+
+    const pagos: Pago[] = monto > 0 ? [{ fecha: periodo.corte, monto }] : []
+    const resultado = procesarPeriodo(estado, periodo, condiciones, pagos, opcionesPeriodo)
+    // Ya causado: lo exigible se sumó antes; lo que se pide es lo que falta.
+    if (opcionesPeriodo.causadoPreviamente) resultado.fila.cuotaExigible = estado.vencido
     periodoAnterior = periodo
 
     filas.push(resultado.fila)
