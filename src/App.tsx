@@ -22,7 +22,7 @@ function Privada({ children }: { children: ReactElement }) {
   const ubicacion = useLocation()
   if (cargando) return <Cargando texto="Un momento…" />
   if (!usuario) {
-    return <Navigate to={`/entrar?destino=${encodeURIComponent(ubicacion.pathname)}`} replace />
+    return <Navigate to={`/entrar?destino=${encodeURIComponent(ubicacion.pathname + ubicacion.search)}`} replace />
   }
   return children
 }

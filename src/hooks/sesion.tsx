@@ -8,6 +8,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { useQueryClient } from '@tanstack/react-query'
 import { alPerderSesion, api, fijarToken, renovarToken } from '../api/cliente'
 import type { Yo } from '../api/tipos'
+import { desactivarPush, sincronizarPush } from '../pwa/push'
 
 interface Sesion {
   usuario: Yo | null
@@ -28,6 +29,7 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
   const cargarUsuario = useCallback(async () => {
     try {
       setUsuario(await api<Yo>('/me'))
+      void sincronizarPush()
     } catch {
       setUsuario(null)
     }
@@ -66,6 +68,13 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
 
   const salir = useCallback(async () => {
     try {
+      // Antes de cerrar (necesita la sesión): que los avisos de esta cuenta no
+      // sigan llegando a un teléfono del que ya salió. Con tope, para que sin
+      // conexión no se quede esperando.
+      await Promise.race([
+        desactivarPush().catch(() => {}),
+        new Promise((listo) => window.setTimeout(listo, 3000)),
+      ])
       await api('/auth/logout', { metodo: 'POST', sinReintento: true })
     } finally {
       fijarToken(null)

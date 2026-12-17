@@ -95,3 +95,6 @@ export const IconoEscudo = (p: P) => (
 export const IconoActualizar = (p: P) => (
   <Base {...p}><path d="M20 11.5A8 8 0 0 0 6.2 6.3L4 8.5M4 4v4.5h4.5M4 12.5a8 8 0 0 0 13.8 5.2L20 15.5M20 20v-4.5h-4.5" /></Base>
 )
+export const IconoCampana = (p: P) => (
+  <Base {...p}><path d="M6 10a6 6 0 0 1 12 0c0 5 2 6.5 2 6.5H4S6 15 6 10Z" /><path d="M10 20a2.2 2.2 0 0 0 4 0" /></Base>
+)

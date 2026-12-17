@@ -106,6 +106,15 @@ muestra la última versión de la interfaz (los datos nunca se guardan en caché
 | `src/pwa/registro.ts` | Registro, aviso de "versión nueva" e instalación |
 | `functions/api/[[ruta]].js` | **Proxy de la API** (Cloudflare Pages Function) |
 
+### Notificaciones push
+
+Se encienden en **Cuenta → Notificaciones**, por dispositivo. Son Web Push estándar (VAPID):
+sin Firebase ni costo. Al tocar una se abre la app instalada, no el navegador.
+
+- Las claves viven en el `.env` del backend; el frontend pide la pública a `/push/clave`.
+- En iPhone exigen la app agregada a inicio y iOS 16.4 o más reciente.
+- `npm run dev` no registra el service worker: para probarlas, `npm run build && npm run preview`.
+
 ### Importante: la API va por el mismo dominio
 
 El iPhone bloquea las cookies de terceros. Si el frontend llama directo a `*.run.app`,

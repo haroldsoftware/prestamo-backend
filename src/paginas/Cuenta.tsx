@@ -1,14 +1,15 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useYo } from '../api/hooks'
-import { Avatar } from '../componentes/base'
+import { Avatar, useToast } from '../componentes/base'
 import { HojaInstalar, useInstalacion } from '../componentes/Instalar'
 import {
-  IconoAgregarInicio, IconoChevron, IconoCorreo, IconoEscudo, IconoSalir,
+  IconoAgregarInicio, IconoCampana, IconoChevron, IconoCorreo, IconoEscudo, IconoSalir,
 } from '../componentes/Iconos'
 import { Pantalla } from '../componentes/Pantalla'
 import { alternarMontos, useMontosOcultos } from '../hooks/privacidad'
 import { useSesion } from '../hooks/sesion'
+import { activarPush, desactivarPush, estadoPush, type EstadoPush } from '../pwa/push'
 
 export function Cuenta() {
   const { usuario, salir } = useSesion()
@@ -47,6 +48,7 @@ export function Cuenta() {
               <span className="flex-1 text-[16px]">Ocultar montos</span>
               <Interruptor activo={oculto} onCambio={alternarMontos} etiqueta="Ocultar montos" />
             </label>
+            <FilaNotificaciones alInstalar={() => setInstalar(true)} />
             {!instalacion.instalada && (
               <button className="flex min-h-[52px] w-full items-center gap-3.5 px-4 text-left active:bg-superficie-2" onClick={() => setInstalar(true)}>
                 <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-marca-solido text-white">
@@ -94,6 +96,81 @@ export function Cuenta() {
       </div>
       <HojaInstalar abierta={instalar} alCerrar={() => setInstalar(false)} />
     </Pantalla>
+  )
+}
+
+const AYUDA_PUSH: Record<EstadoPush, string> = {
+  ENCENDIDO: 'Te avisamos en este teléfono, aunque la app esté cerrada.',
+  APAGADO: 'Entérate al instante cuando un pago espere tu confirmación.',
+  BLOQUEADO: 'Están bloqueadas. Permítelas para Cuentas Claras en los ajustes de tu teléfono.',
+  FALTA_INSTALAR: 'En el iPhone solo funcionan con la app en la pantalla de inicio. Toca para ver cómo agregarla.',
+  FALTA_ACTUALIZAR: 'Necesitas iOS 16.4 o más reciente. Actualiza tu iPhone para recibirlas.',
+  NO_DISPONIBLE: 'Este navegador no permite notificaciones.',
+}
+
+function FilaNotificaciones({ alInstalar }: { alInstalar(): void }) {
+  const [estado, setEstado] = useState<EstadoPush | null>(null)
+  const [ocupado, setOcupado] = useState(false)
+  const toast = useToast()
+
+  useEffect(() => {
+    const revisar = () => void estadoPush().then(setEstado)
+    revisar()
+    // Al volver de los ajustes del teléfono el permiso pudo cambiar.
+    document.addEventListener('visibilitychange', revisar)
+    return () => document.removeEventListener('visibilitychange', revisar)
+  }, [])
+
+  const alternar = async () => {
+    if (ocupado) return
+    setOcupado(true)
+    try {
+      if (estado === 'ENCENDIDO') {
+        await desactivarPush()
+        setEstado(await estadoPush())
+      } else {
+        setEstado(await activarPush())
+      }
+    } catch (e) {
+      // Los errores del navegador (DOMException) vienen en inglés técnico.
+      const propio = e instanceof Error && !(e instanceof DOMException)
+      toast({ texto: propio ? e.message : 'No pudimos activar las notificaciones. Intenta de nuevo.', tipo: 'error' })
+      setEstado(await estadoPush())
+    } finally {
+      setOcupado(false)
+    }
+  }
+
+  if (!estado) return null
+  const alternable = estado === 'ENCENDIDO' || estado === 'APAGADO'
+  const contenido = (
+    <>
+      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#ff3b30] text-white">
+        <IconoCampana tam={18} />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[16px]">Notificaciones</span>
+        <span className="block text-[13px] leading-snug text-texto-2">{AYUDA_PUSH[estado]}</span>
+      </span>
+    </>
+  )
+  const clase = 'flex min-h-[52px] w-full items-center gap-3.5 px-4 py-2.5 text-left'
+
+  if (estado === 'FALTA_INSTALAR') {
+    return (
+      <button className={`${clase} active:bg-superficie-2`} onClick={alInstalar}>
+        {contenido}
+        <IconoChevron tam={16} className="text-texto-3" />
+      </button>
+    )
+  }
+  return (
+    <div className={clase} aria-busy={ocupado}>
+      {contenido}
+      {alternable && (
+        <Interruptor activo={estado === 'ENCENDIDO'} onCambio={() => void alternar()} etiqueta="Notificaciones" />
+      )}
+    </div>
   )
 }
 

@@ -27,8 +27,33 @@ export function actualizarAhora(): void {
   esperando.postMessage('ACTIVAR')
 }
 
+/**
+ * Activa la versión en espera SIN recargar la página, y espera a que tome el
+ * control. La usa el push, que necesita el service worker nuevo ya.
+ */
+export async function activarVersionEnEspera(): Promise<void> {
+  const registro = await navigator.serviceWorker.getRegistration()
+  const nuevo = registro?.waiting
+  if (!nuevo) return
+  await new Promise<void>((listo) => {
+    navigator.serviceWorker.addEventListener('controllerchange', () => listo(), { once: true })
+    window.setTimeout(listo, 3000)
+    nuevo.postMessage('ACTIVAR')
+  })
+  // Ya no está en espera: sin esto el aviso "hay una versión nueva" quedaría
+  // en pantalla con un botón que no hace nada.
+  esperando = null
+  avisar()
+}
+
 export function registrarServiceWorker(): void {
   if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return
+
+  // El service worker pregunta cuál ventana es la app instalada, para que una
+  // notificación no termine abriendo una pestaña del navegador.
+  navigator.serviceWorker.addEventListener('message', (e) => {
+    if (e.data === '¿APP_INSTALADA?') e.ports[0]?.postMessage(esAppInstalada())
+  })
 
   window.addEventListener('load', () => {
     navigator.serviceWorker
