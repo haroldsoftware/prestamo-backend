@@ -6,7 +6,7 @@ import { Pantalla } from '../componentes/Pantalla'
 import { fechaLarga, pesos } from '../lib/formato'
 
 const METODO: Record<string, string> = { TRANSFERENCIA: 'Transferencia', EFECTIVO: 'Efectivo', OTRO: 'Otro medio' }
-const INTENCION: Record<string, string> = { CUOTA: 'Cuota del mes', PARCIAL: 'Abono parcial', ABONO_CAPITAL: 'Abono a capital' }
+const INTENCION: Record<string, string> = { CUOTA: 'Cuota del mes', PARCIAL: 'Pago parcial', ABONO_CAPITAL: 'Abono a capital' }
 
 export function PagosPendientes() {
   const { data, isLoading } = usePagosPendientes()

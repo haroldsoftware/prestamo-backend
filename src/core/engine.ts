@@ -144,6 +144,73 @@ export interface OpcionesPeriodo {
    * causó de interés corriente en el período (la suma de sus asientos).
    */
   causadoPreviamente?: { interes: Pesos }
+  /**
+   * Abonos directos a capital hechos en este período ANTES de causarlo. Esa
+   * plata sí estuvo prestada desde que empezó el período hasta el día del
+   * abono, así que paga interés por esos días y ni uno más.
+   */
+  abonosPrevios?: readonly Pago[]
+}
+
+/** Interés de los días en que lo abonado todavía se debía. */
+function interesDeAbonos(c: Condiciones, periodo: Periodo, abonos: readonly Pago[]): Pesos {
+  return abonos.reduce((total, a) => {
+    const dias = Math.max(0, Math.min(diasEntre(periodo.inicio, a.fecha), periodo.dias))
+    return dias > 0 ? total + aplicarTasaProrrateada(a.monto, c.tasaCorriente, dias, periodo.dias) : total
+  }, 0)
+}
+
+/**
+ * Abono directo a capital: todo baja la deuda y la cuota del período sigue
+ * pendiente completa. Es lo contrario de adelantar la cuota.
+ *
+ * Si el período ya se había causado (se confirmó tarde), se devuelve el interés
+ * cobrado sobre lo abonado por los días posteriores al abono.
+ */
+export function abonarACapital(
+  estadoPrevio: Estado,
+  periodo: Periodo,
+  condiciones: Condiciones,
+  pago: Pago,
+  yaCausado = false,
+): { estado: Estado; asientos: Asiento[]; aplicado: Pesos } {
+  const aplicado = Math.min(pago.monto, estadoPrevio.capital)
+  if (aplicado <= 0) return { estado: { ...estadoPrevio }, asientos: [], aplicado: 0 }
+
+  let estado: Estado = { ...estadoPrevio, capital: estadoPrevio.capital - aplicado }
+  const asientos: Asiento[] = [{
+    ...asientoPago('ABONO_CAPITAL', periodo, aplicado, estadoPrevio, estado, 'abono directo a capital: la cuota sigue pendiente'),
+    fechaEfecto: pago.fecha,
+    abonoDirecto: true,
+  }]
+
+  const diasRestantes = Math.max(0, Math.min(diasEntre(pago.fecha, periodo.corte), periodo.dias))
+  if (yaCausado && diasRestantes > 0) {
+    const ajuste = Math.min(
+      aplicarTasaProrrateada(aplicado, condiciones.tasaCorriente, diasRestantes, periodo.dias),
+      estado.interesesPendientes,
+    )
+    if (ajuste > 0) {
+      const antes = estado
+      estado = { ...estado, interesesPendientes: estado.interesesPendientes - ajuste }
+      asientos.push({
+        tipo: 'CAUSACION_INTERES',
+        fechaEfecto: periodo.corte,
+        monto: -ajuste,
+        periodoNumero: periodo.numero,
+        contexto: {
+          tasaAplicada: condiciones.tasaCorriente,
+          baseCalculo: aplicado,
+          diasCalculo: diasRestantes,
+          diasDelPeriodo: periodo.dias,
+          formula: 'ajuste: lo abonado no genera interés después del abono',
+          saldoAntes: antes,
+          saldoDespues: { ...estado },
+        },
+      })
+    }
+  }
+  return { estado, asientos, aplicado }
 }
 
 export function procesarPeriodo(
@@ -165,7 +232,11 @@ export function procesarPeriodo(
 
   // ── 1. Interés corriente. Base = SOLO capital. Sin anatocismo.
   //       Si el período ya se causó, no se causa otra vez.
-  let interesDelPeriodo = previo ? 0 : interesCorrienteDelPeriodo(condiciones, capital, periodo.numero)
+  const abonosPrevios = opciones.abonosPrevios ?? []
+  let interesDelPeriodo = previo
+    ? 0
+    : interesCorrienteDelPeriodo(condiciones, capital, periodo.numero) +
+      interesDeAbonos(condiciones, periodo, abonosPrevios)
   let diasInteres = periodo.dias
   // Crédito por interés ya causado de días que no se usaron (CDT devuelto antes).
   let creditoInteres = 0
@@ -251,7 +322,9 @@ export function procesarPeriodo(
         diasDelPeriodo: periodo.dias,
         formula: esCdt(condiciones)
           ? (diasInteres < periodo.dias ? 'capital × tasaAnual / 12 × días/díasPeríodo' : 'capital × tasaAnual / 12')
-          : 'capital × tasaCorriente',
+          : abonosPrevios.length > 0
+            ? 'capital × tasaCorriente + abonos × tasaCorriente × días/díasPeríodo'
+            : 'capital × tasaCorriente',
         saldoAntes: antes,
         saldoDespues: snapshot(),
       },

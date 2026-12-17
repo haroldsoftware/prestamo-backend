@@ -134,6 +134,45 @@ export interface CalculoDevolucion {
   vencimiento: string
 }
 
+export type SituacionFila = 'PAGADA' | 'PARCIAL' | 'ABONO' | 'SIN_PAGAR' | 'FUTURA'
+
+/** Fila del plan real: lo que pasó y lo que falta. */
+export interface FilaPlan extends FilaDesglose {
+  situacion: SituacionFila
+  pagadoReal: number
+  porPagar: number
+}
+
+export interface PlanReal extends Omit<Proyeccion, 'filas' | 'asientos'> {
+  filas: FilaPlan[]
+}
+
+export interface Distribucion {
+  mora: number
+  interes: number
+  capital: number
+}
+
+export interface OpcionDePago extends Distribucion {
+  tipo: 'CUOTA' | 'CUOTA_Y_ABONO' | 'PARCIAL' | 'ABONO'
+  sobrante: number
+  capitalDespues: number
+  salda: boolean
+  proximoPago: { fecha: string; monto: number } | null
+}
+
+/** A qué pertenece un pago según su monto y fecha. Lo decide el servidor. */
+export interface AnalisisPago {
+  periodoNumero: number
+  corte: string
+  ventanaInicio: string
+  cuotaPendiente: number
+  hayEleccion: boolean
+  sugerida: 'CUOTA' | 'ABONO_CAPITAL'
+  cuota: OpcionDePago
+  abono: OpcionDePago | null
+}
+
 export interface Pago {
   id: string
   loanId: string
@@ -142,6 +181,9 @@ export interface Pago {
   fechaPago: string
   metodo: 'TRANSFERENCIA' | 'EFECTIVO' | 'OTRO'
   intencion: 'CUOTA' | 'PARCIAL' | 'ABONO_CAPITAL'
+  /** Va completo a capital: la cuota del período sigue pendiente. */
+  abonoDirecto?: boolean | null
+  distribucion?: Distribucion
   estado: EstadoPago
   autoConfirmado: boolean
   /** Registrado cuando era un registro personal: nadie más lo confirmó. */

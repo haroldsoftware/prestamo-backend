@@ -11,10 +11,27 @@
  */
 import type { FilaDesglose } from '@core'
 import { useState } from 'react'
+import type { FilaPlan, SituacionFila } from '../api/tipos'
 import { aNumero, fechaCorta, numero, pesos } from '../lib/formato'
 
+type Fila = FilaDesglose & Partial<Pick<FilaPlan, 'situacion' | 'pagadoReal' | 'porPagar'>>
+
+/** Cómo va cada cuota. Solo el plan real lo sabe; en una simulación no aparece. */
+const SITUACION: Record<Exclude<SituacionFila, 'FUTURA'>, [texto: string, clase: string]> = {
+  PAGADA: ['Pagada', 'bg-marca-suave text-marca'],
+  PARCIAL: ['Pago parcial', 'bg-atencion-suave text-atencion'],
+  ABONO: ['Abono · falta la cuota', 'bg-atencion-suave text-atencion'],
+  SIN_PAGAR: ['Sin pagar', 'bg-atencion-suave text-atencion'],
+}
+
+function Situacion({ f }: { f: Fila }) {
+  if (!f.situacion || f.situacion === 'FUTURA') return null
+  const [texto, clase] = SITUACION[f.situacion]
+  return <span className={`insignia whitespace-nowrap ${clase}`}>{texto}</span>
+}
+
 interface Props {
-  filas: FilaDesglose[]
+  filas: Fila[]
   editable?: boolean
   onCambiarPago?(periodo: number, monto: number): void
   pagosEditados?: Record<number, number>
@@ -36,6 +53,7 @@ export function TablaDesglose({ filas: todas, editable = false, onCambiarPago, p
     ? todas.filter((f) => f.cuotaExigible > 0 || f.pagado > 0 || f.moraDelPeriodo > 0 || f.vencido > 0)
     : todas
   const ocultas = todas.length - filas.length
+  const real = filas.some((f) => f.situacion !== undefined)
   if (filas.length === 0) {
     return <p className="py-8 text-center text-texto-2">No hay períodos que mostrar.</p>
   }
@@ -57,15 +75,16 @@ export function TablaDesglose({ filas: todas, editable = false, onCambiarPago, p
               <th scope="col" className="py-2 pr-3 text-right">Mora</th>
               <th scope="col" className="py-2 pr-3 text-right">Cuota</th>
               <th scope="col" className="py-2 pr-3 text-right">{editable ? 'Pagas' : 'Pagado'}</th>
+              {real && <th scope="col" className="py-2 pr-3 text-right">Por pagar</th>}
               <th scope="col" className="py-2 pr-3 text-right">Abono a deuda</th>
-              <th scope="col" className="py-2 text-right">Queda debiendo</th>
+              <th scope="col" className="py-2 text-right">{real ? 'Quedará debiendo' : 'Queda debiendo'}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-separador">
             {filas.map((f) => (
               <tr key={f.numero} className={f.moraDelPeriodo > 0 ? 'bg-atencion-suave/60' : undefined}>
                 <td className="py-2 pr-3 text-texto-2">{f.numero}</td>
-                <td className="py-2 pr-3 whitespace-nowrap">{fechaCorta(f.corte)}</td>
+                <td className="py-2 pr-3 whitespace-nowrap">{fechaCorta(f.corte)}<div><Situacion f={f} /></div></td>
                 <td className="py-2 pr-3 text-right tabular-nums">{pesos(f.capitalInicial)}</td>
                 <td className="py-2 pr-3 text-right tabular-nums text-texto-2">{pesos(f.interesDelPeriodo)}</td>
                 <td className={`py-2 pr-3 text-right tabular-nums ${f.moraDelPeriodo > 0 ? 'font-semibold text-atencion' : 'text-texto-3'}`}>
@@ -80,9 +99,14 @@ export function TablaDesglose({ filas: todas, editable = false, onCambiarPago, p
                       periodo={f.numero}
                     />
                   ) : (
-                    <span className="tabular-nums">{pesos(f.pagado)}</span>
+                    <span className={`tabular-nums ${f.pagadoReal ? 'font-semibold' : ''}`}>
+                      {real && !f.pagadoReal ? '—' : pesos(f.pagadoReal ?? f.pagado)}
+                    </span>
                   )}
                 </td>
+                {real && (
+                  <td className="py-2 pr-3 text-right tabular-nums text-texto-2">{f.porPagar ? pesos(f.porPagar) : '—'}</td>
+                )}
                 <td className="py-2 pr-3 text-right font-medium tabular-nums text-marca">
                   {pesos(f.abonoACapital)}
                 </td>
@@ -107,10 +131,12 @@ export function TablaDesglose({ filas: todas, editable = false, onCambiarPago, p
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="text-[13px] text-texto-2">Corte {fechaCorta(f.corte)}</p>
-                  <p className="cifra text-[17px] font-bold">{pesos(f.cuotaExigible)}</p>
+                  {/* Si ya entró plata, manda lo que pagaron y no la cuota pactada */}
+                  <p className="cifra text-[17px] font-bold">{pesos(f.pagadoReal || (real ? f.porPagar || f.cuotaExigible : f.cuotaExigible))}</p>
+                  <Situacion f={f} />
                 </div>
                 <div className="text-right">
-                  <p className="text-[12px] text-texto-2">Queda debiendo</p>
+                  <p className="text-[12px] text-texto-2">{f.porPagar ? 'Quedará debiendo' : 'Queda debiendo'}</p>
                   <p className="cifra text-[15px] font-semibold">{pesos(f.capitalFinal)}</p>
                 </div>
               </div>
@@ -124,6 +150,18 @@ export function TablaDesglose({ filas: todas, editable = false, onCambiarPago, p
                 <dd className="cifra text-right">{pesos(f.interesDelPeriodo + f.moraDelPeriodo)}</dd>
                 <dt className="flex items-center gap-1.5 text-texto-2"><span className="h-2 w-2 rounded-full bg-marca" />Baja la deuda</dt>
                 <dd className="cifra text-right font-semibold text-marca">{pesos(f.abonoACapital)}</dd>
+                {real && (
+                  <>
+                    <dt className="text-texto-2">Cuota</dt>
+                    <dd className="cifra text-right">{pesos(f.cuotaExigible)}</dd>
+                    {f.porPagar! > 0 && (
+                      <>
+                        <dt className="text-texto-2">Por pagar</dt>
+                        <dd className="cifra text-right font-semibold">{pesos(f.porPagar!)}</dd>
+                      </>
+                    )}
+                  </>
+                )}
                 <dt className="text-texto-2">{editable ? 'Pagas' : 'Pagado'}</dt>
                 <dd className="text-right">
                   {editable ? (
@@ -133,7 +171,7 @@ export function TablaDesglose({ filas: todas, editable = false, onCambiarPago, p
                       periodo={f.numero}
                     />
                   ) : (
-                    <span className="cifra">{pesos(f.pagado)}</span>
+                    <span className="cifra">{pesos(f.pagadoReal ?? f.pagado)}</span>
                   )}
                 </dd>
               </dl>

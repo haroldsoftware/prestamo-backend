@@ -4,9 +4,9 @@ import { descargar, ErrorApi } from '../api/cliente'
 import {
   useAceptar, useAnularPago, useAuditoria, useAutorizarParticipante, useConfirmarPago,
   useCancelar, useInvitarParticipante, useNegociar, usePagos, usePlan, usePrestamo, useRechazar,
-  useInvitarContraparte, useRechazarPago, useRegistrarPago, useRevocarParticipante, useUnirse, useYo,
+  useInvitarContraparte, useRechazarPago, useDistribucionPago, useRegistrarPago, useRevocarParticipante, useUnirse, useYo,
 } from '../api/hooks'
-import type { DetallePrestamo as TDetalle, Pago } from '../api/tipos'
+import type { AnalisisPago, DetallePrestamo as TDetalle, OpcionDePago, Pago } from '../api/tipos'
 import {
   Aviso, Avatar, Esqueleto, Fila, Hoja, IconoEnCaja, Insignia, Segmentos, useToast,
 } from '../componentes/base'
@@ -24,7 +24,7 @@ type Pestana = 'resumen' | 'plan' | 'pagos' | 'gente' | 'historial'
 const PESTANAS: Pestana[] = ['resumen', 'plan', 'pagos', 'gente', 'historial']
 
 const METODO: Record<string, string> = { TRANSFERENCIA: 'Transferencia', EFECTIVO: 'Efectivo', OTRO: 'Otro medio' }
-const INTENCION: Record<string, string> = { CUOTA: 'Cuota del mes', PARCIAL: 'Abono parcial', ABONO_CAPITAL: 'Abono a capital' }
+const INTENCION: Record<string, string> = { CUOTA: 'Cuota del mes', PARCIAL: 'Pago parcial', ABONO_CAPITAL: 'Abono a capital' }
 
 const mensaje = (e: unknown, porDefecto: string) => (e instanceof ErrorApi ? e.message : porDefecto)
 
@@ -472,7 +472,7 @@ function Plan({ id, venta, cdt = false }: { id: string; venta: boolean; cdt?: bo
     <div className="space-y-4">
       {venta ? (
         <div className="grid grid-cols-2 gap-2.5">
-          <Dato etiqueta="Total a pagar" valor={pesos(data.filas.reduce((s, f) => s + f.cuotaExigible, 0))} cifra />
+          <Dato etiqueta="Total a pagar" valor={pesos(data.totalPagado)} cifra />
           <Dato etiqueta="Termina en" valor={data.periodosHastaLiquidar ? `${data.periodosHastaLiquidar} cuotas` : '—'} />
         </div>
       ) : (
@@ -725,6 +725,87 @@ function PanelAceptacion({ prestamo: p, miId }: { prestamo: TDetalle; miId: stri
   )
 }
 
+/**
+ * A qué pertenece el pago. Normalmente lo decide el sistema y solo se informa.
+ * Si se paga antes de que abra la ventana de la cuota hay dos caminos, como en
+ * el banco, y cada uno dice qué pasa cuando llegue la fecha.
+ */
+function DestinoDelPago({ analisis: a, elegida, onElegir }: {
+  analisis: AnalisisPago; elegida?: 'CUOTA' | 'ABONO_CAPITAL'; onElegir(v: 'CUOTA' | 'ABONO_CAPITAL'): void
+}) {
+  if (!a.abono) {
+    const titulo = a.cuota.salda ? 'Con este pago queda saldada la deuda' : {
+      CUOTA: `Paga la cuota del ${fechaLarga(a.corte)}`,
+      CUOTA_Y_ABONO: `Paga la cuota del ${fechaLarga(a.corte)} y abona a capital`,
+      PARCIAL: `Pago parcial de la cuota del ${fechaLarga(a.corte)}`,
+      ABONO: 'Abono a capital',
+    }[a.cuota.tipo]
+    return (
+      <div className="rounded-3xl bg-superficie-2 p-4">
+        <p className="text-[15px] font-semibold">{titulo}</p>
+        <Reparto o={a.cuota} />
+      </div>
+    )
+  }
+  const opciones = [
+    {
+      valor: 'CUOTA' as const, o: a.cuota,
+      titulo: a.cuota.tipo === 'PARCIAL' ? 'Adelantar parte de la cuota' : 'Cuota adelantada',
+      detalle: a.cuota.tipo === 'PARCIAL'
+        ? `Cubre una parte de la cuota del ${fechaLarga(a.corte)}.`
+        : `La cuota del ${fechaLarga(a.corte)} queda pagada desde ya.`,
+    },
+    {
+      valor: 'ABONO_CAPITAL' as const, o: a.abono, titulo: 'Abono a capital',
+      detalle: `Todo baja la deuda, pero NO paga la cuota: el ${fechaLarga(a.corte)} hay que pagarla completa.`,
+    },
+  ]
+  return (
+    <fieldset>
+      <legend className="etiqueta">Todavía no es fecha de pagar la cuota. ¿Qué quieres hacer?</legend>
+      <div className="space-y-2.5">
+        {opciones.map(({ valor, o, titulo, detalle }) => (
+          <label key={valor} className={`block cursor-pointer rounded-3xl bg-superficie-2 p-4 ring-2 transition focus-within:ring-marca ${
+            elegida === valor ? 'ring-marca' : 'ring-transparent'
+          }`}>
+            <span className="flex items-center gap-2.5">
+              <input type="radio" name="destinoPago" className="h-5 w-5 accent-[#2f9488]"
+                checked={elegida === valor} onChange={() => onElegir(valor)} />
+              <span className="flex-1 text-[15px] font-semibold">{titulo}</span>
+              {a.sugerida === valor && <span className="insignia bg-marca-suave text-marca">Sugerido</span>}
+            </span>
+            <span className="mt-1.5 block text-[14px] text-texto-2">{detalle}</span>
+            <Reparto o={o} />
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  )
+}
+
+function Reparto({ o }: { o: OpcionDePago }) {
+  const lineas: Array<[string, string]> = [
+    ...(o.mora > 0 ? [['A mora', pesos(o.mora)] as [string, string]] : []),
+    ['A intereses', pesos(o.interes)],
+    ['A capital', pesos(o.capital)],
+    ...(o.sobrante > 0 ? [['Sobra (más que la deuda)', pesos(o.sobrante)] as [string, string]] : []),
+    ['Deuda después', pesos(o.capitalDespues)],
+    ...(o.proximoPago
+      ? [[`Próximo pago · ${fechaLarga(o.proximoPago.fecha)}`, pesos(o.proximoPago.monto)] as [string, string]]
+      : []),
+  ]
+  return (
+    <span className="mt-2.5 block space-y-1 border-t border-separador pt-2.5 text-[14px]">
+      {lineas.map(([k, v]) => (
+        <span key={k} className="flex justify-between gap-3">
+          <span className="text-texto-2">{k}</span>
+          <span className={`cifra font-semibold ${k === 'A capital' ? 'text-marca' : ''}`}>{v}</span>
+        </span>
+      ))}
+    </span>
+  )
+}
+
 function HojaRegistrarPago({
   abierta, alCerrar, id, alListo, inicial,
 }: {
@@ -736,7 +817,8 @@ function HojaRegistrarPago({
   const toast = useToast()
   const VACIO = {
     monto: 0, fechaPago: hoyISO(), metodo: 'TRANSFERENCIA' as 'TRANSFERENCIA' | 'EFECTIVO' | 'OTRO',
-    intencion: 'CUOTA' as 'CUOTA' | 'PARCIAL' | 'ABONO_CAPITAL',
+    /** Solo si hay dos caminos y la persona tocó uno; si no, vale lo sugerido. */
+    eleccion: null as 'CUOTA' | 'ABONO_CAPITAL' | null,
     codigoTransaccion: '', nota: '',
   }
   const [form, setForm] = useState(VACIO)
@@ -744,6 +826,18 @@ function HojaRegistrarPago({
     if (abierta && inicial) setForm((f) => ({ ...f, monto: inicial.monto, fechaPago: inicial.fechaPago }))
   }, [abierta, inicial])
   const [error, setError] = useState('')
+
+  // Se consulta cuando dejan de teclear, no en cada dígito.
+  const [consulta, setConsulta] = useState({ monto: 0, fechaPago: '' })
+  useEffect(() => {
+    const t = setTimeout(() => setConsulta({ monto: form.monto, fechaPago: form.fechaPago }), 300)
+    return () => clearTimeout(t)
+  }, [form.monto, form.fechaPago])
+  const distribucion = useDistribucionPago(id, consulta, abierta)
+  // Nunca se registra mirando el reparto de otro monto u otra fecha.
+  const alDia = consulta.monto === form.monto && consulta.fechaPago === form.fechaPago && !distribucion.isPlaceholderData
+  const analisis = form.monto > 0 ? distribucion.data : undefined
+  const eleccion = analisis?.hayEleccion ? (form.eleccion ?? analisis.sugerida) : undefined
 
   return (
     <Hoja abierta={abierta} alCerrar={alCerrar} titulo="Registrar un pago">
@@ -764,26 +858,6 @@ function HojaRegistrarPago({
           />
         </div>
 
-        <div>
-          <span className="etiqueta">¿Qué tipo de pago es?</span>
-          <div className="grid grid-cols-3 gap-2">
-            {(['CUOTA', 'PARCIAL', 'ABONO_CAPITAL'] as const).map((v) => (
-              <button key={v} onClick={() => setForm({ ...form, intencion: v })}
-                className={`rounded-2xl px-2 py-3 text-[14px] font-semibold transition active:scale-95 ${
-                  form.intencion === v ? 'bg-texto text-fondo' : 'bg-superficie-2 text-texto-2'
-                }`}>
-                {INTENCION[v]}
-              </button>
-            ))}
-          </div>
-          {form.intencion === 'ABONO_CAPITAL' && (
-            <p className="ayuda">
-              Por ley el pago cubre primero mora e intereses. Aplicarlo directo a la deuda necesita el
-              visto bueno del prestamista al confirmar.
-            </p>
-          )}
-        </div>
-
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className="etiqueta" htmlFor="fechaPago">¿Cuándo?</label>
@@ -801,6 +875,18 @@ function HojaRegistrarPago({
           </div>
         </div>
 
+        {analisis && (
+          <div className={`transition-opacity ${alDia ? '' : 'opacity-50'}`} aria-live="polite">
+            <DestinoDelPago
+              analisis={analisis} elegida={eleccion}
+              onElegir={(v) => setForm({ ...form, eleccion: v })}
+            />
+          </div>
+        )}
+        {distribucion.isError && form.monto > 0 && (
+          <Aviso tipo="atencion">No pudimos calcular cómo se reparte este pago. Si lo registras, el sistema lo reparte igual.</Aviso>
+        )}
+
         <div>
           <label className="etiqueta" htmlFor="codigo">Código de la transacción (opcional)</label>
           <input id="codigo" className="campo" value={form.codigoTransaccion} placeholder="Referencia de la transferencia"
@@ -814,13 +900,13 @@ function HojaRegistrarPago({
 
         <button
           className="btn-primario w-full"
-          disabled={!form.monto || registrar.isPending}
+          disabled={!form.monto || !form.fechaPago || registrar.isPending || (!distribucion.isError && (!alDia || !analisis))}
           onClick={() => {
             setError('')
             void registrar
               .mutateAsync({
                 monto: form.monto, fechaPago: form.fechaPago, metodo: form.metodo,
-                intencion: form.intencion,
+                intencion: eleccion,
                 codigoTransaccion: form.codigoTransaccion || undefined,
                 nota: form.nota || undefined,
               })
@@ -908,15 +994,15 @@ function Pagos({
                         onClick={() =>
                           void ejecutar(pago.id, () => confirmar.mutateAsync({
                             pagoId: pago.id,
-                            textoAutorizacion: pago.intencion === 'ABONO_CAPITAL'
-                              ? `Autorizo que este pago de ${pesos(pago.monto)} se aplique directamente a capital, aunque haya intereses pendientes.`
+                            textoAutorizacion: pago.abonoDirecto
+                              ? `Autorizo que este pago de ${pesos(pago.monto)} se aplique completo a capital. La cuota de ese período sigue pendiente.`
                               : undefined,
                           }), 'No pudimos confirmar el pago', 'Pago confirmado. El saldo ya se actualizó').catch(() => {})
                         }
                       >
                         <IconoCheck tam={20} />
                         {confirmar.isPending ? 'Confirmando…'
-                          : pago.intencion === 'ABONO_CAPITAL' ? 'Confirmar y autorizar abono'
+                          : pago.abonoDirecto ? 'Confirmar abono a capital'
                             : soyPrestamista ? 'Lo recibí' : 'Confirmo este pago'}
                       </button>
                       <button className="btn-peligro" disabled={ocupado} onClick={() => { setMotivo(''); setRechazando(pago) }}>
@@ -989,6 +1075,16 @@ function CabeceraPago({ pago, compacta }: { pago: Pago; compacta?: boolean }) {
           <p className="mt-1 text-[13px] text-texto-3">
             {INTENCION[pago.intencion] ?? pago.intencion}{pago.nota ? ` · “${pago.nota}”` : ''}
           </p>
+        )}
+        {pago.distribucion && (
+          <p className="mt-1 text-[13px] text-texto-2">
+            {pago.distribucion.mora > 0 && <>Mora <span className="cifra">{pesos(pago.distribucion.mora)}</span> · </>}
+            Interés <span className="cifra">{pesos(pago.distribucion.interes)}</span> · Capital{' '}
+            <span className="cifra font-semibold text-marca">{pesos(pago.distribucion.capital)}</span>
+          </p>
+        )}
+        {!compacta && pago.abonoDirecto && (
+          <p className="mt-1 text-[13px] font-medium text-atencion">No paga la cuota: esa sigue pendiente completa.</p>
         )}
       </div>
       <div className="flex flex-col items-end gap-1">

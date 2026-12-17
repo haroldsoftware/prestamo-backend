@@ -1,9 +1,9 @@
 /** Consultas y mutaciones. TanStack Query maneja caché e invalidación. */
-import { useMutation, useQuery, useQueryClient, type UseQueryOptions } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient, type UseQueryOptions } from '@tanstack/react-query'
 import { api } from './cliente'
 import type {
-  CalculoDevolucion, Dashboard, DetallePrestamo, EntradaAuditoria, Invitacion, Pago, PagoPendiente,
-  Proyeccion, ResumenPrestamo, UsuraVigente, Yo,
+  AnalisisPago, CalculoDevolucion, Dashboard, DetallePrestamo, EntradaAuditoria, Invitacion, Pago, PagoPendiente,
+  PlanReal, ResumenPrestamo, UsuraVigente, Yo,
 } from './tipos'
 
 export const claves = {
@@ -59,7 +59,7 @@ export function usePrestamo(id: string) {
 export function usePlan(id: string, habilitado = true) {
   return useQuery({
     queryKey: claves.plan(id),
-    queryFn: () => api<Proyeccion>(`/loans/${id}/plan`),
+    queryFn: () => api<PlanReal>(`/loans/${id}/plan`),
     enabled: Boolean(id) && habilitado,
   })
 }
@@ -194,6 +194,17 @@ export function useNegociar(id: string) {
     mutationFn: (cuerpo: { cuotaPropuesta?: number; tasaCorrienteMensualPct?: number; mensaje?: string }) =>
       api<DetallePrestamo>(`/loans/${id}/negociacion`, { metodo: 'POST', cuerpo }),
     onSuccess: refrescar,
+  })
+}
+
+/** Vista previa: a qué pertenecería este pago. No guarda nada. */
+export function useDistribucionPago(id: string, pago: { monto: number; fechaPago: string }, habilitado: boolean) {
+  return useQuery({
+    // Cuelga de la clave de pagos: al registrar o confirmar uno, se recalcula.
+    queryKey: [...claves.pagos(id), 'distribucion', pago.monto, pago.fechaPago],
+    queryFn: () => api<AnalisisPago>(`/loans/${id}/payments/distribucion`, { metodo: 'POST', cuerpo: pago }),
+    enabled: habilitado && pago.monto > 0 && Boolean(pago.fechaPago),
+    placeholderData: keepPreviousData,
   })
 }
 

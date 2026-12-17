@@ -86,6 +86,12 @@ export interface Asiento {
   fechaEfecto: FechaISO
   monto: Pesos
   periodoNumero: number
+  /**
+   * Abono que fue COMPLETO a capital antes de la cuota del período: no causó el
+   * interés ni pagó la cuota, que sigue pendiente. Distingue "hubo un abono" de
+   * "este período ya se causó".
+   */
+  abonoDirecto?: boolean
   contexto: {
     tasaAplicada: Tasa
     baseCalculo: Pesos
