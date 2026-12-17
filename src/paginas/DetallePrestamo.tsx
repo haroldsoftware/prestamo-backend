@@ -1,9 +1,9 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { descargar, ErrorApi } from '../api/cliente'
 import {
   useAceptar, useAnularPago, useAuditoria, useAutorizarParticipante, useConfirmarPago,
-  useCancelar, useInvitarParticipante, useNegociar, usePagos, usePlan, usePrestamo, useRechazar,
+  useCancelar, useInvitarParticipante, useNegociar, usePagos, usePlan, usePrestamo, usePrestamos, useRechazar,
   useInvitarContraparte, useRechazarPago, useDistribucionPago, useRegistrarPago, useRevocarParticipante, useUnirse, useYo,
 } from '../api/hooks'
 import type { AnalisisPago, DetallePrestamo as TDetalle, OpcionDePago, Pago } from '../api/tipos'
@@ -15,10 +15,12 @@ import {
 } from '../componentes/Iconos'
 import { PanelDevolucion } from '../componentes/PanelDevolucion'
 import { Pantalla } from '../componentes/Pantalla'
+import { ListaPersonas } from '../componentes/SelectorPersona'
 import { TablaDesglose } from '../componentes/TablaDesglose'
 import { avance } from '../componentes/TarjetaPrestamo'
 import { esCdtRegistro, esPersonal, esVenta, nombreRegistro, subtitulo } from '../lib/vocabulario'
 import { aNumero, fechaLarga, hoyISO, numero, pesos, porcentaje, sumarMeses } from '../lib/formato'
+import { personasConocidas } from '../lib/personas'
 
 type Pestana = 'resumen' | 'plan' | 'pagos' | 'gente' | 'historial'
 const PESTANAS: Pestana[] = ['resumen', 'plan', 'pagos', 'gente', 'historial']
@@ -327,6 +329,8 @@ function Resumen({ prestamo: p }: { prestamo: TDetalle }) {
 /** Dueño de un registro personal: qué significa y cómo compartirlo. */
 function PanelPersonal({ prestamo: p }: { prestamo: TDetalle }) {
   const invitar = useInvitarContraparte(p.id)
+  const { data: registros } = usePrestamos()
+  const conocidas = useMemo(() => personasConocidas(registros ?? []).filter((x) => x.email), [registros])
   const toast = useToast()
   const [abierta, setAbierta] = useState(false)
   const [email, setEmail] = useState('')
@@ -364,6 +368,7 @@ function PanelPersonal({ prestamo: p }: { prestamo: TDetalle }) {
           </p>
           <div>
             <label className="etiqueta" htmlFor="emailContraparte">Correo de {nombre}</label>
+            <ListaPersonas personas={conocidas} alElegir={(x) => setEmail(x.email ?? '')} />
             <input id="emailContraparte" type="email" inputMode="email" autoCapitalize="none" className="campo"
               value={email} onChange={(e) => setEmail(e.target.value)} placeholder="correo@ejemplo.com" />
           </div>

@@ -12,11 +12,13 @@ import {
   type Condiciones as CondicionesMotor,
 } from '@core'
 import { ErrorApi } from '../api/cliente'
-import { useCrearPrestamo, useUsuraVigente } from '../api/hooks'
+import { useCrearPrestamo, usePrestamos, useUsuraVigente } from '../api/hooks'
 import { Aviso, ConfirmacionEscrita } from '../componentes/base'
 import { Pantalla } from '../componentes/Pantalla'
+import { ListaPersonas, PersonaElegida } from '../componentes/SelectorPersona'
 import { TablaDesglose } from '../componentes/TablaDesglose'
 import { aNumero, fechaLarga, hoyISO, numero, pesos, porcentaje, sumarMeses } from '../lib/formato'
+import { personasConocidas, type Persona } from '../lib/personas'
 
 type ModoCdt = 'CDT_AL_VENCIMIENTO' | 'CDT_INTERES_MENSUAL'
 
@@ -100,6 +102,19 @@ export function NuevoPrestamo() {
   const crear = useCrearPrestamo()
   const { data: usura } = useUsuraVigente()
   const navegar = useNavigate()
+  // Personas de registros anteriores, sin importar si fueron préstamo, venta o CDT.
+  const { data: registros } = usePrestamos()
+  const conocidas = useMemo(() => personasConocidas(registros ?? []), [registros])
+  const [persona, setPersona] = useState<Persona | null>(null)
+  const elegir = (p: Persona | null) => {
+    setPersona(p)
+    setD((x) => ({ ...x, contraparteNombre: p?.nombre ?? '', emailDeudor: p?.email ?? '' }))
+  }
+  const cambiarModo = (modo: Entrada['modo']) => {
+    set('modo', modo)
+    // Entre los dos hace falta el correo: si de esa persona no se tiene, se pide.
+    if (modo === 'COMPARTIDO' && persona && !persona.email) elegir(null)
+  }
   // Cada paso empieza arriba, como una pantalla nueva.
   useEffect(() => { window.scrollTo({ top: 0, behavior: 'smooth' }) }, [paso])
 
@@ -307,7 +322,7 @@ export function NuevoPrestamo() {
                       d.modo === valor ? 'bg-texto text-fondo' : 'bg-superficie-2'
                     }`}
                   >
-                    <input type="radio" name="modo-registro" className="sr-only" checked={d.modo === valor} onChange={() => set('modo', valor)} />
+                    <input type="radio" name="modo-registro" className="sr-only" checked={d.modo === valor} onChange={() => cambiarModo(valor)} />
                     <span className="block font-semibold">{titulo}</span>
                     <span className="text-[13px] opacity-70">{ayuda}</span>
                   </label>
@@ -334,38 +349,39 @@ export function NuevoPrestamo() {
               </div>
             </div>
 
-            {personal ? (
-              <>
-                <div>
-                  <label className="etiqueta" htmlFor="contraparte">
-                    {yoDebo
-                      ? (venta ? '¿A quién le compraste?' : cdt ? '¿Quién te entregó la plata?' : '¿Quién te prestó?')
-                      : (venta ? '¿A quién le vendiste?' : cdt ? '¿A quién le entregaste la plata?' : '¿A quién le prestaste?')}
-                  </label>
-                  <input
-                    id="contraparte" className="campo" value={d.contraparteNombre} maxLength={120} autoComplete="off"
-                    onChange={(e) => set('contraparteNombre', e.target.value)} placeholder={venta ? 'Acme S.A.S.' : 'Laura Méndez'}
-                  />
-                  <p className="ayuda">Solo el nombre: no le llega nada. Si quieres, después la invitas y confirman juntos.</p>
-                </div>
-              </>
-            ) : (
             <div>
-              <label className="etiqueta" htmlFor="deudor">
+              <label className="etiqueta" htmlFor={persona ? undefined : 'otra-persona'}>
                 {yoDebo
-                  ? (venta ? '¿Quién te vendió? (correo)' : cdt ? '¿Quién te entregó la plata? (correo)' : '¿Quién te prestó? (correo)')
-                  : (venta ? '¿A quién le vendes? (correo)' : cdt ? '¿A quién le entregas la plata? (correo)' : '¿A quién le prestas? (correo)')}
+                  ? (venta ? '¿A quién le compraste?' : cdt ? '¿Quién te entregó la plata?' : '¿Quién te prestó?')
+                  : (venta ? '¿A quién le vendiste?' : cdt ? '¿A quién le entregaste la plata?' : '¿A quién le prestaste?')}
               </label>
-              <input
-                id="deudor" type="email" inputMode="email" autoCapitalize="none" autoCorrect="off" className="campo" value={d.emailDeudor}
-                onChange={(e) => set('emailDeudor', e.target.value)} placeholder="correo@ejemplo.com"
-              />
+              {persona ? (
+                <PersonaElegida persona={persona} alCambiar={() => elegir(null)} />
+              ) : (
+                <>
+                  <ListaPersonas personas={personal ? conocidas : conocidas.filter((p) => p.email)} alElegir={elegir} />
+                  {personal ? (
+                    <input
+                      id="otra-persona" className="campo" value={d.contraparteNombre} maxLength={120} autoComplete="off"
+                      onChange={(e) => set('contraparteNombre', e.target.value)}
+                      placeholder={conocidas.length ? 'O escribe otro nombre' : venta ? 'Acme S.A.S.' : 'Laura Méndez'}
+                    />
+                  ) : (
+                    <input
+                      id="otra-persona" type="email" inputMode="email" autoCapitalize="none" autoCorrect="off" className="campo"
+                      value={d.emailDeudor} onChange={(e) => set('emailDeudor', e.target.value)}
+                      placeholder={conocidas.some((p) => p.email) ? 'O escribe otro correo' : 'correo@ejemplo.com'}
+                    />
+                  )}
+                </>
+              )}
               <p className="ayuda">
-                Le enviaremos la invitación a ese correo. Podrá ver las condiciones antes de
-                registrarse, y {venta ? 'la venta' : cdt ? 'el CDT' : 'el préstamo'} solo empieza cuando la acepte.
+                {personal
+                  ? 'No le llega nada. Si quieres, después la invitas y confirman juntos.'
+                  : `Le enviaremos la invitación a su correo. Podrá ver las condiciones antes de ` +
+                    `aceptar, y ${venta ? 'la venta' : cdt ? 'el CDT' : 'el préstamo'} solo empieza cuando la acepte.`}
               </p>
             </div>
-            )}
             {venta ? (
               <div>
                 <label className="etiqueta" htmlFor="concepto">{yoDebo ? '¿Qué compraste?' : '¿Qué vendiste?'}</label>
@@ -684,7 +700,10 @@ export function NuevoPrestamo() {
                     ? (venta ? 'Le compras a' : cdt ? 'Te entregó la plata' : 'Te prestó')
                     : (venta ? 'Le vendes a' : cdt ? 'Le entregas la plata a' : 'Le prestas a')}
                 </p>
-                <p className="font-semibold">{personal ? d.contraparteNombre : d.emailDeudor}</p>
+                <p className="font-semibold">{personal ? d.contraparteNombre : persona?.nombre ?? d.emailDeudor}</p>
+                {!personal && persona && persona.nombre !== persona.email && (
+                  <p className="break-all text-sm text-texto-2">{persona.email}</p>
+                )}
               </div>
               <div>
                 <p className="text-sm text-texto-2">Quién lleva la cuenta</p>
